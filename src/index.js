@@ -53,7 +53,8 @@ export default {
     // 3. 转发请求（支持 GET 音频/RSS 与 POST 语音转写 multipart/form-data）
     const method = request.method.toUpperCase();
     const outHeaders = new Headers();
-    outHeaders.set('User-Agent', 'Mozilla/5.0 (compatible; EliNewsRelay/1.1)');
+    outHeaders.set('User-Agent', 'curl/8.5.0');
+    outHeaders.set('Accept', '*/*');
 
     const auth = request.headers.get('authorization');
     if (auth) outHeaders.set('authorization', auth);
