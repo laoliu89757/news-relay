@@ -1,6 +1,6 @@
-// Eli元气屋 VOA / BBC 专用安全中转 Cloudflare Worker（强 Token + 域名白名单）
+// Eli元气屋 VOA / BBC 与 Groq Whisper 专用安全中转 Cloudflare Worker（强 Token + 域名白名单）
 // 建议在 Cloudflare Worker 设置 -> 变量和机密 中配置 RELAY_TOKEN 覆盖默认密钥
-const DEFAULT_RELAY_TOKEN = '92b885ccb83dd3f4703831281d11aa567fa0d0610d6941a2';
+const DEFAULT_RELAY_TOKEN = '92b85ccb83dd3f4703831281d11aa567fa0d0610d6941a2';
 
 const ALLOWED_SUFFIXES = [
   'voanews.com',
@@ -13,6 +13,7 @@ const ALLOWED_SUFFIXES = [
   'cloudfront.net',
   'akamaized.net',
   'edgesuite.net',
+  'api.groq.com',
 ];
 
 function isAllowedHost(host) {
@@ -23,7 +24,10 @@ function isAllowedHost(host) {
 export default {
   async fetch(request, env) {
     const reqUrl = new URL(request.url);
-    const token = reqUrl.searchParams.get('token') || '';
+    const token =
+      reqUrl.searchParams.get('token') ||
+      request.headers.get('x-relay-token') ||
+      '';
     const target = reqUrl.searchParams.get('url') || '';
     const expectedToken = (env && env.RELAY_TOKEN) || DEFAULT_RELAY_TOKEN;
 
@@ -32,7 +36,7 @@ export default {
       return new Response('Forbidden', { status: 403 });
     }
 
-    // 2. 校验目标地址与 VOA/BBC 域名白名单（防滥用）
+    // 2. 校验目标地址与域名白名单（防滥用）
     let targetUrl;
     try {
       targetUrl = new URL(target);
@@ -46,13 +50,24 @@ export default {
       return new Response('Target host not allowed', { status: 400 });
     }
 
-    // 3. 转发请求（自动跟随音频 CDN 重定向并流式透传）
+    // 3. 转发请求（支持 GET 音频/RSS 与 POST 语音转写 multipart/form-data）
+    const method = request.method.toUpperCase();
+    const outHeaders = new Headers();
+    outHeaders.set('User-Agent', 'Mozilla/5.0 (compatible; EliNewsRelay/1.1)');
+
+    const auth = request.headers.get('authorization');
+    if (auth) outHeaders.set('authorization', auth);
+
+    const contentType = request.headers.get('content-type');
+    if (contentType && method !== 'GET' && method !== 'HEAD') {
+      outHeaders.set('content-type', contentType);
+    }
+
     const upstream = await fetch(targetUrl.toString(), {
-      method: 'GET',
+      method,
       redirect: 'follow',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; EliNewsRelay/1.0)',
-      },
+      headers: outHeaders,
+      body: method === 'GET' || method === 'HEAD' ? undefined : request.body,
     });
 
     const headers = new Headers();
